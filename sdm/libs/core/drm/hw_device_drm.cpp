@@ -1416,6 +1416,33 @@ DisplayError HWDeviceDRM::Validate(HWLayers *hw_layers) {
 
   DisplayError err = kErrorNone;
   registry_.Register(hw_layers);
+
+  HWLayersInfo &hw_layer_info = hw_layers->info;
+  for (uint32_t i = 0; i < hw_layer_info.hw_layers.size(); i++) {
+    if (hw_layers->config[i].use_solidfill_stage) {
+      continue;
+    }
+    Layer &layer = hw_layer_info.hw_layers.at(i);
+    HWRotatorSession *hw_rotator_session = &hw_layers->config[i].hw_rotator_session;
+    for (uint32_t count = 0; count < 2; count++) {
+      HWPipeInfo *pipe_info = (count == 0) ? &hw_layers->config[i].left_pipe
+                                           : &hw_layers->config[i].right_pipe;
+      if (!pipe_info->valid) {
+        continue;
+      }
+      LayerBuffer *input_buffer = &layer.input_buffer;
+      if (hw_rotator_session->mode == kRotatorOffline &&
+          hw_rotator_session->hw_rotate_info[count].valid) {
+        input_buffer = &hw_rotator_session->output_buffer;
+      }
+      if (input_buffer->planes[0].fd >= 0 &&
+          !registry_.GetFbId(&layer, input_buffer->handle_id)) {
+        DLOGW("Missing fb_id for valid pipe %u, falling back", pipe_info->pipe_id);
+        return kErrorHardware;
+      }
+    }
+  }
+
   SetupAtomic(hw_layers, true /* validate */);
 
   int ret = drm_atomic_intf_->Validate();
